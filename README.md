@@ -60,6 +60,18 @@ the match file. `--cuts` lists the cuts only; `--links-only --video-id <link>` r
 links once the trimmed video is on YouTube. Its settings — what is cut, the serve lead-in,
 the trimmed video's link lead-ins — are in `trim.toml` (see `docs\trim.example.toml`).
 
+## Cut only (no tennis)
+
+To just cut parts out of videos and join them — any videos, nothing tennis — drop them on
+**`cut.bat`** (or tick them on the Files step and press **Cut only (no tennis)…**). Play
+through and press `I` where a part to remove starts and `O` where it ends (`O` on its own
+cuts from the beginning); it is shaded on the timeline and listed on the right (`Delete`
+removes one, `Ctrl+Z` undoes). Then **Make
+video**: named after when the first video was recorded (`2026-10-04_165207.mp4`), lossless, in about the time it takes to copy the files.
+With no parts marked it just joins the files. Nothing is saved but the video.
+A part can only be cut where the camera stored a full picture (about every 0.5–1 s), so a
+very short part cannot be removed: the result tells you which ones were left in.
+
 ## Scoreboard overlay
 
 Drop a `.match.json` file on `overlay.bat` (or `python -m tennis_to_utube.overlay

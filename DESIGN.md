@@ -59,6 +59,7 @@ user config dir:
 | Marker (GUI) | `run.bat` | `config.toml` (playback, keys, names, scoring, full-video links) | Files → Mark → Trim → Export |
 | Trim tool | `trim.bat` / `python -m tennis_to_utube.trimtool` | `trim.toml` (what is cut, serve lead-in, the trimmed video's link lead-ins and chapter gap, output name) | makes the trimmed video; writes the trimmed video's chapters and links |
 | Stats | `stats.bat` / `python -m tennis_to_utube.stats` | — | CSV statistics (§12a) |
+| Cut only (in the GUI) | `cut.bat` (drop videos on it), or **Cut only** on Files | — | remove parts of any videos and join them, losslessly; nothing tennis (§12b) |
 | Overlay tool | `overlay.bat` / `python -m tennis_to_utube.overlay` | `overlay.toml` (what the board shows, its look and place, the encoder) | burned-in scoreboard on the trimmed or full video (re-encode, §9a) |
 
 The Marker's **Trim** screen stays: it lists the cuts (rules and lead-ins from `trim.toml`,
@@ -328,7 +329,9 @@ video (`output`: plan, path, the trimmed video's YouTube id). Outputs next to th
 file: `<match> trimmed.mp4`, `<match> trimmed chapters.txt`, `<match> trimmed links.md`
 and `.csv`. `--links-only` rewrites chapters and links for the made video (after pasting
 its YouTube id). Run from the GUI it reports progress on stdout and stops on "cancel" on
-stdin (the partial video is deleted).
+stdin (the partial video is deleted). The video is written as `<name>.part.mp4` and moved
+into place when ffmpeg has finished, so a video already there survives a cancelled or
+failed run (Trim tool and Cut only alike).
 
 - User picks removal rules; app lists the resulting cuts; user can untick any:
   - everything before the first Game start / Match start (warmup),
@@ -491,6 +494,7 @@ Every button with a key shows it on a second line, e.g. `Play / Pause` over `[Sp
   | `Alt+←` `Alt+→` | Move selected event one frame |
   | `Delete` (or right-click) | Delete selected event |
   | `Ctrl+L` | Lock events |
+  | `I` / `O` | Cut only (§12b): start / end a part to remove |
 
   Mouse: wheel on the timeline zooms; click jumps/selects; drag scrubs; Ctrl+drag moves an
   event; right-click an event to edit/delete.
@@ -526,6 +530,47 @@ service/return games won, winners, forced/unforced errors, points with unknown w
 (left out), points replayed (Let point; the replayed attempt's serves are not counted, as
 in official stats — agreed with the owner). Serve stats only count points with serve
 marks; shot stats only count marked shots.
+
+## 12b. Cut only (no tennis)
+
+Agreed with the owner (2026-11-09): a way to just trim and join video, with none of the
+scoring or tennis parts. Part of this program (it reuses the player, timeline and the
+lossless planner), but a mode of its own.
+
+- **Workflow:** load one video, or several joined in order, then **mark the parts to
+  remove**, then make the video. Start it with **Cut only (no tennis)…** on the Files step
+  (the ticked videos, same ordering and join check as a match), or drop videos on
+  **`cut.bat`** (`python -m tennis_to_utube --cut video…`; put in GoPro order). The steps
+  become **1 Files → 2 Cut**; opening a match brings back Mark / Trim / Export.
+- **Cut screen:** the Mark screen's player, transport, speed and timeline (overview +
+  zoomable strip). `I` starts a part to remove at the playhead, `O` ends it (shaded on the
+  timeline, also while being marked; marked backwards is fine; overlapping or touching
+  parts merge). `O` with no `I` before it removes from the beginning of the video (owner's
+  choice). The parts are listed (from, to, length); a click jumps there. `Delete`
+  removes the selected part (or the one the playhead is in, or a started one), `Ctrl+Z` /
+  `Ctrl+Y` undo/redo, `↑` `↓` jump to the previous/next part edge. No parts at all just
+  joins the files.
+- **One shot, nothing saved** (owner's choice): the parts live in memory only. Opening
+  other videos or a match, or closing the app, asks first if parts were marked that no
+  video was made with.
+- **Make video:** same planner and ffmpeg run as the Trim tool (§9) — stream copy, closed
+  GOPs required, removal starts exact on footage without B-frames (keyframe on footage
+  with), kept parts resume at the keyframe at or before a removal's end (so up to ~1 s
+  more is kept with the GoPro). Default name: when the first video was recorded,
+  `YYYY-MM-DD_HHMMSS.mp4` (owner's choice), next to the videos — its `creation_time` as
+  the camera wrote it (a GoPro writes local time labelled UTC, so it is not converted;
+  the Files list shows the same), else the file's modified time. Save as / Browse; a
+  source is refused, an existing file needs confirming. Progress, Cancel
+  (the partial file is deleted); the result says how much was kept.
+  - A removal with no keyframe inside it (shorter than the gap between two, ~0.5–1 s on
+    the GoPro) cannot be made without re-encoding: the video is made without it and the
+    result says so, listing each one ("NOT removed … make it longer").
+  - Refused before starting: a removal started but not ended; removals covering the
+    whole video.
+  - While a video is being made the removals can still be edited (the video uses them as
+    they were when Make video was pressed); other videos or a match cannot be opened, and
+    closing the app asks first (it cancels the video).
+- Code: `cutlist` (pure: the parts, undo, making the video) and `gui/cut_page`.
 
 ## 13. Future (keep the format ready)
 
