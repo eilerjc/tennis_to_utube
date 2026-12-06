@@ -3,6 +3,9 @@
 Mark tennis match video (GoPro), keep score, trim/join losslessly, and export YouTube
 chapters and per-event links. See `DESIGN.md` for the agreed design.
 
+**New here? Start with [docs/QUICKSTART.md](docs/QUICKSTART.md)** — setup, marking keys,
+trimming, the scoreboard overlay and uploading, on one page.
+
 ## Running on Windows
 
 1. Install **Python 3.11+** from https://www.python.org/downloads/ (tick "Add to PATH").
@@ -19,7 +22,8 @@ chapters and per-event links. See `DESIGN.md` for the agreed design.
 4. Double-click **`run.bat`**. The first start creates `.venv` and installs what is needed.
 
 Settings can be overridden in `%APPDATA%\tennis_to_utube\`: `config.toml` (the app),
-`shortcuts.toml` (keys), `trim.toml` (the Trim tool — copy `docs\trim.example.toml`) and
+`shortcuts.toml` (keys), `trim.toml` (the Trim tool — copy `docs\trim.example.toml`),
+`overlay.toml` (the Overlay tool — copy `docs\overlay.example.toml`) and
 `upload.toml` (YouTube uploads — `docs\upload.example.toml`);
 see `src/tennis_to_utube/config.py` and `shortcuts.py`.
 
@@ -29,8 +33,10 @@ see `src/tennis_to_utube/config.py` and `shortcuts.py`.
    videos (GoPro chapters are put in order), type the players, pick the format, **Create
    match**. Or open a match file already in the folder.
 2. **Mark** — play the video and press keys (or click buttons) as things happen. Left hand:
-   `A S D` point (side A / B / unknown), `Q W E R` serve in / fault / let / ace, `G` game
-   start (`Shift+G` other server), `Z X C` game end, `Shift+Z X C` set end, `T` set start,
+   `A S D` point (side A / B / unknown), `F` let point (replayed, first serve again),
+   `Q` serve (when the ball is struck), then `W E R` fault / let / ace for the call
+   (within 6 s it changes that serve; otherwise the serve counts as in), `G` game start
+   (`Shift+G` other server), `Z X C` game end, `Shift+Z X C` set end, `T` set start,
    `Shift+T` set score, `1`–`6` coaching marks and note. Right hand: `Space` play/pause,
    arrows skip 5 s (`Shift` 1 s), `Ctrl+arrows` frame step, `↑ ↓` previous/next mark.
    Green buttons are what the score expects next. Marks made while playing are moved 0.2 s
@@ -66,6 +72,19 @@ video**: named after when the first video was recorded (`2026-10-04_165207.mp4`)
 With no parts marked it just joins the files. Nothing is saved but the video.
 A part can only be cut where the camera stored a full picture (about every 0.5–1 s), so a
 very short part cannot be removed: the result tells you which ones were left in.
+
+## Scoreboard overlay
+
+Drop a `.match.json` file on `overlay.bat` (or `python -m tennis_to_utube.overlay
+file.match.json`): it burns a US Open style scoreboard (names, every set, games, points,
+server) into the trimmed video and writes `<match> trimmed overlay.mp4`. `--full` does the
+full recording instead (`<match> overlay.mp4`). This re-encodes the video (NVENC on the
+NVIDIA card), so it takes a while; try `--preview 1:02:30` (20 s from that time) or
+`--png 1:02:30` (just the board) first. Upload the overlay video **instead of** the plain
+one: the timing is the same, so it uses the same chapters and links — paste its YouTube
+link where you would paste the plain video's. Settings (look, place, encoder) are in
+`overlay.toml` (see `docs\overlay.example.toml`). NVENC needs an NVIDIA driver new enough
+for your ffmpeg; the tool says so if it isn't.
 
 ## Upload to YouTube
 
@@ -104,7 +123,7 @@ of a Point describes that point instead of ending a new one.
 ## Development
 
 ```
-python -m pip install -e .[dev,gui]
+python -m pip install -e .[dev,gui,overlay]
 python -m pytest
 ```
 Tests marked `ffmpeg` need ffmpeg with libx265; tests marked `gui` need PySide6 and run

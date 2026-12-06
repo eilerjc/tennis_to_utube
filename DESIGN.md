@@ -45,8 +45,8 @@ GX030008.MP4   2,161,484,725 bytes   (modified 17:36)
 - **Windows first.** User PC: i9-14900K, 64 GB RAM, RTX 4060 Ti.
 - Python 3.11+, **PySide6** (Qt, LGPL), **mpv** via `python-mpv`/libmpv for playback,
   **ffmpeg/ffprobe** for probing, cutting, joining.
-- Trim/join are **stream copy only** — never re-encode. (A burned-in scoreboard would need
-  a re-encode via NVENC; that is a future, optional feature.)
+- Trim/join are **stream copy only** — never re-encode. The one exception is the separate
+  Overlay tool (§9a): a burned-in scoreboard needs a re-encode (NVENC).
 - Core logic (event log, flow, scoring, chapters, trim planning) is pure Python with no GUI
   dependency so it can be fully unit-tested on Linux CI/cloud.
 
@@ -61,7 +61,7 @@ user config dir:
 | Stats | `stats.bat` / `python -m tennis_to_utube.stats` | — | CSV statistics (§12a) |
 | Cut only (in the GUI) | `cut.bat` (drop videos on it), or **Cut only** on Files | — | remove parts of any videos and join them, losslessly; nothing tennis (§12b) |
 | Upload (in the GUI, and a tool) | **Upload** step, or `upload.bat` / `python -m tennis_to_utube.uploadtool` | `upload.toml` (Google client id, chunk size, parallel uploads, defaults) | uploads any video to YouTube, resumably (§12c) |
-| Overlay (future) | `overlay.bat` | `overlay.toml` | burned-in scoreboard (re-encode) |
+| Overlay tool | `overlay.bat` / `python -m tennis_to_utube.overlay` | `overlay.toml` (what the board shows, its look and place, the encoder) | burned-in scoreboard on the trimmed or full video (re-encode, §9a) |
 
 The Marker's **Trim** screen stays: it lists the cuts (rules and lead-ins from `trim.toml`,
 per-match choices in the match file), lets the user untick them and **runs the Trim tool**
@@ -181,6 +181,10 @@ may say "won"/"lost"/"?" but all store the same type.
 
 **Points** (one press per point, at the end of the point)
 - Point `point`, won by A / B / **unknown** (can't see ball, can't hear call/score)
+- **Let point** `let_point` (agreed with the owner, 2026-10-09; key `F`): a let during the
+  rally (e.g. a ball rolling onto the court). The point is **replayed from the first
+  serve**: nobody wins it, and faults earlier in the point no longer count. Not the serve
+  Let (`E`), which replays only that serve.
 
 **Serve** (optional finer level)
 - Serve in `serve_in`, fault `fault`, let `let`, ace `ace`. First vs second serve is
@@ -188,6 +192,14 @@ may say "won"/"lost"/"?" but all store the same type.
   is two faults in the same point (no separate type). A logged serve gives the exact point
   start time. The second fault and an ace **end the point by themselves** (see §7); no Point
   press is needed after them.
+- **Serve, then the call** (agreed with the owner, 2026-10-04): **Serve** (`Q`, stored as
+  `serve_in`) is pressed when the ball is struck. Close serves can't be judged on video and
+  the players' call comes later, so a **Fault, Let or Ace** pressed within
+  `scoring.serve_call_window_ms` (default 6 s) after a Serve — with no point mark in
+  between — **changes that serve** into a fault/let/ace, keeping its contact time (one undo
+  step). Otherwise the serve stays in. A call with no Serve waiting is a mark of its own
+  at the press time (marking without serves works as before). While a serve waits for its
+  call, Fault/Let/Ace and the Point buttons are lit. Double fault: `Q W Q W`.
 
 **Shot** (optional finer level; buttons only, no keys)
 - Winner `winner`, forced error `forced_error`, unforced error `unforced_error`, one button
@@ -252,7 +264,8 @@ may say "won"/"lost"/"?" but all store the same type.
   short window after such a point (setting, default ~5 s) with no serve in between is not
   merged silently: it is an issue, "possible duplicate point", for the user to keep or delete.
   Points are delimited by point-ending events (Point, second fault, ace); a `let` is not a
-  fault. Logging serves stays optional — without them, Point is pressed as usual.
+  fault. A **Let point** also closes the attempt, without a winner: the fault count resets
+  (the next serve is a first serve) and the score does not change. Logging serves stays optional — without them, Point is pressed as usual.
 - **Server tracking:** singles and **doubles from the start**. App predicts next server
   (including tiebreak rotation and fixed doubles partner order per set); user confirms with
   one press. While the server is **not known yet** (first game), `G` pops a quick "Who
@@ -361,6 +374,44 @@ failed run (Trim tool and Cut only alike).
   the *actual snapped* boundaries. Events inside removed regions are excluded from export
   and listed as issues (never silently lost).
 
+## 9a. Scoreboard overlay — the Overlay tool
+
+Agreed with the owner (2026-10-04). A separate tool (§2), command line only for now:
+`python -m tennis_to_utube.overlay <match file>` (Windows: drop the match file on
+`overlay.bat`). Settings in `overlay.toml`. The only part of the project that re-encodes.
+
+- **Input:** the **trimmed video** (default; it must have been made by the Trim tool) or,
+  with `--full`, the **full recording** (the sources joined in order). Both are supported.
+  Board times are the event times remapped through the made video's stored plan
+  (`output.segments`), so nothing is re-planned.
+- **Output:** `<match> trimmed overlay.mp4` / `<match> overlay.mp4` (names in
+  `overlay.toml`). The overlay video is uploaded **instead of** the plain one, never both:
+  timing is identical, so it uses that video's chapters and links, and its YouTube id is
+  pasted where the plain one's would go (Trim step / Export step). Nothing new is stored
+  in the match file.
+- **What the board shows** (US Open style, owner's choice): top-left; one row per side
+  with full names (doubles: "Emma Jones / Sara Smith" on one line); **every completed
+  set's games** (tiebreak points of the set's loser as a small superscript; a match
+  tiebreak shows its points), the current set's games, and the **points** (0/15/30/40/AD;
+  counts in a tiebreak); ● marks the side serving the next point. Points are shown only
+  when the match has point-level marks (Point, ace, fault, shot), or always/never by
+  setting. After the match only the sets are shown, the winner highlighted.
+- **Score source:** the score engine (§7) after each event, changing at the event that
+  changed it (a Point mark, at the end of the point) plus `update_delay_ms`. Only what the
+  engine is certain of is shown; unknown parts are left blank. Before any score is known
+  (before the first set) the board shows **0s**, not blank.
+- **Drawing:** each distinct board is drawn once with **Pillow** to a PNG of one fixed
+  canvas size (text is measured, so the box fits full names; libass/ASS cannot size a box
+  to text). A concat list of the PNGs with their durations is the overlay stream, so
+  changes land exactly at their times. Board building and timing are pure Python
+  (tested on any OS); drawing needs Pillow.
+- **Encoding:** `ffmpeg … -filter_complex overlay`, `hevc_nvenc` (RTX 4060 Ti) with
+  constant-quality VBR (`encode.args` in `overlay.toml`), `-tag:v hvc1`, 8-bit
+  `yuv420p`, audio copied, `+faststart`. Decoding may use the GPU (`encode.hwaccel`),
+  frames come back to the CPU for the overlay. Output duration checked with ffprobe.
+- **Preview:** `--preview <time> [--seconds N]` encodes a short stretch (default 20 s) to
+  `<match> overlay preview.mp4`; `--png <time>` writes just the board at that time.
+
 ## 10. Playback and timeline UI
 
 **Window** (agreed): works on a 1920×1200 screen or larger (the owner's is 3840×2160; Qt
@@ -428,7 +479,8 @@ Every button with a key shows it on a second line, e.g. `Play / Pause` over `[Sp
   | Keys | Action |
   |---|---|
   | `A` `S` `D` | Point: A / B / unknown |
-  | `Q` `W` `E` `R` | Serve in, Fault, Let, Ace |
+  | `F` | Let point (replay the point, first serve again) |
+  | `Q` `W` `E` `R` | Serve (at contact), Fault, Let, Ace (soon after a Serve: its call, §5) |
   | `G` / `Shift+G` | Game start with the predicted / the other server |
   | `Z` `X` `C` | Game end: A / B / unknown |
   | `Shift+Z` `Shift+X` `Shift+C` | Set end: A / B / unknown |
@@ -476,7 +528,8 @@ Stats: points won, service/return points won, 1st serve in, 1st/2nd serve points
 double faults, break points won/saved (not in tiebreaks), tiebreak points won, minibreaks
 won (tiebreak points won on return) and lost (tiebreak points lost on serve),
 service/return games won, winners, forced/unforced errors, points with unknown winner
-(left out). Serve stats only count points with serve
+(left out), points replayed (Let point; the replayed attempt's serves are not counted, as
+in official stats — agreed with the owner). Serve stats only count points with serve
 marks; shot stats only count marked shots.
 
 ## 12b. Cut only (no tennis)
@@ -621,7 +674,7 @@ against the real YouTube** (the owner's Google project comes later).
 
 - AI-generated events (`source: "ai"`, confidence) into the same log, with a review queue;
   human corrections override but keep the AI's original. Human logs double as labeled data.
-- Burned-in scoreboard export (NVENC re-encode), showing full player names.
+- Overlay tool in the GUI (a button on the Trim / Export step); more board styles.
 - Coaching filters across a match or season ("all close misses long on the backhand").
 - Rally/dead-time auto-detection (deferred; not needed for whole-match review).
 
@@ -639,6 +692,9 @@ against the real YouTube** (the owner's Google project comes later).
 
 Status (2026-10-04): steps 1–5 merged; step 6 built (all screens) and tested offscreen —
 awaiting the owner's check on Windows.
+Overlay tool (§9a) built 2026-10-04 (command line), tested with libx265 on synthetic video;
+NVENC checked on the owner's PC (driver 617, ffmpeg 9.0.2): 4K59.94 at ~1.8× real time
+(an 83-min match ≈ 45 min). ffmpeg 9's NVENC needs driver 610+.
 
 **Testing:** pure-Python unit tests for everything in 1–5. End-to-end trim tests on
 **synthetic video matching the real profile** (`libx265`, `60000/1001`, keyint 60,
